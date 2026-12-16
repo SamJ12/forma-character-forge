@@ -8,6 +8,18 @@
 .loadtrack{height:8px;background:#30343b;border-radius:20px;overflow:hidden}
 .loadbar{height:100%;width:35%;background:var(--accent);border-radius:20px;transition:width .18s ease}
 .loadbar.indeterminate{width:32%;animation:loadmove 1.15s ease-in-out infinite}
+.assistant{margin-top:16px;background:linear-gradient(135deg,#20271e,#191b23 65%);border:1px solid #394332;border-radius:15px;padding:17px}
+.assistanthead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.assistantdot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px #b5f36b88}
+.assistanthead h3{margin:0;font-size:14px}
+.assistanthead span{margin-left:auto;color:var(--muted);font-size:10px}
+#assistantlog{display:grid;gap:8px;max-height:300px;overflow:auto}
+.assistantmsg{display:flex;gap:9px;align-items:flex-start;font-size:12px;color:#d9dce4}
+.assistantmsg:before{content:'›';color:var(--accent);font-weight:900}
+.assistantmsg.warn:before{content:'!';color:var(--warn)}
+.assistantmsg.error:before{content:'×';color:var(--bad)}
+.assistantmsg.good:before{content:'✓';color:var(--accent)}
+.assistantmsg small{display:block;color:var(--muted);font-size:10px;margin-top:2px}
 .loadmeta{display:flex;justify-content:space-between;gap:10px;margin-top:8px;color:var(--muted);font-size:11px}
 @keyframes loadmove{0%{transform:translateX(-110%)}100%{transform:translateX(340%)}}
 @media(prefers-reduced-motion:reduce){.loadbar.indeterminate{animation:none;width:100%}}.hidden{display:none!important}.file-picker{position:relative;display:inline-flex;align-items:center;justify-content:center;overflow:hidden}.file-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:100px}.report{white-space:pre-wrap;background:#111319;border-radius:10px;padding:12px;font:11px/1.6 ui-monospace,monospace;color:#c7cbd4;max-height:200px;overflow:auto}.footer{margin-top:24px;color:var(--muted);font-size:11px;text-align:center}@media(max-width:760px){.wrap{padding:20px 14px 50px}.layout{grid-template-columns:1fr}.top{margin-bottom:26px}.drop{padding:25px 14px}}
@@ -17,6 +29,7 @@
 <header class="top"><div class="brand"><div class="mark">F</div> FORMA <span style="font-weight:450;color:var(--muted)">/ CHARACTER FORGE</span></div><span class="tag">BROWSER-LOCAL PROCESSING · BETA</span></header>
 <section class="hero"><div class="eyebrow">Character asset pipeline</div><h1>From raw model<br>to companion-ready.</h1><p>Inspect a character's rig, identify outfit meshes, review physics support and export an optimized GLB with a wardrobe manifest. Your files stay in your browser.</p></section>
 <section class="drop" id="drop"><div class="upload-icon">↑</div><h2>Drop your model or its entire download folder here</h2><p>Choose a ZIP/RAR archive, a model, or select all the files that came with it. Textures and materials are matched automatically.</p><label class="primary file-picker" id="choose">Choose model / files / archive<input id="file" type="file" multiple></label><div class="small" style="margin-top:13px">Archives: ZIP · RAR · 7Z · TAR · GZ · FBX · OBJ + MTL + textures · GLB · GLTF · VRM</div><div class="small" style="margin-top:5px">Blender .blend files must first be exported from Blender as GLB or FBX. Everything is processed locally in your browser.</div><div id="uploadstatus" class="note" aria-live="polite"></div><div id="loadprogress" class="hidden" role="status" aria-live="polite"><div class="loadtop"><strong id="loadstep">Preparing files…</strong><span id="loadpercent">Working</span></div><div class="loadtrack"><div id="loadbar" class="loadbar indeterminate"></div></div><div class="loadmeta"><span id="loadhint">Large files can take a little while.</span><span id="loadsize"></span></div></div></section>
+<section class="assistant hidden" id="assistant"><div class="assistanthead"><div class="assistantdot"></div><h3>Forma · your model assistant</h3><span id="assistantstate">READY</span></div><div id="assistantlog" aria-live="polite"><div class="assistantmsg">I’ll explain what I’m checking, what I find, and what needs your attention.</div></div></section>
 <div id="workspace" class="hidden">
 <div class="layout">
 <section class="panel"><div class="section-title"><h3>Character overview</h3><span class="pill" id="format">—</span></div><div id="modelname" class="small" style="margin-bottom:12px"></div><div class="statgrid"><div class="stat"><b id="meshes">0</b><span>Meshes</span></div><div class="stat"><b id="vertices">0</b><span>Vertices</span></div><div class="stat"><b id="bones">0</b><span>Bones</span></div></div><div style="margin-top:16px"><h3>Rig validation</h3><div id="rig"></div></div><div style="margin-top:16px"><h3>Physics inspection</h3><div id="physics"></div></div></section>
@@ -36,74 +49,88 @@ import {MTLLoader} from 'three/addons/loaders/MTLLoader.js';
 import {Archive} from 'https://cdn.jsdelivr.net/npm/libarchive.js@2.0.2/+esm';
 import {VRMLoaderPlugin} from '@pixiv/three-vrm';
 Archive.init({workerUrl:'https://cdn.jsdelivr.net/npm/libarchive.js@2.0.2/dist/worker-bundle.js'});
-const $=id=>document.getElementById(id);let root=null,vrm=null,sourceName='',sourceFormat='',groups=[],checks=[],sceneData=null;let assetFiles=new Map(),assetUrls=[];
+const $=id=>document.getElementById(id);let root=null,vrm=null,sourceName='',sourceFormat='',groups=[],checks=[],sceneData=null;let assetFiles=new Map(),assetUrls=[],missingAssets=[],activeAnimations=0,diagnostics=[];
 const cleanPath=p=>decodeURIComponent(String(p||'').replace(/\\/g,'/').replace(/^\\.\\//,'')).split('/').filter(x=>x&&x!=='.'&&x!=='..').join('/');
 function rememberFile(path,file){assetFiles.set(cleanPath(path),file)}
 function flattenArchive(obj,prefix=''){for(const [name,value] of Object.entries(obj||{})){const path=prefix?prefix+'/'+name:name;if(value instanceof File){rememberFile(path,value)}else if(value&&typeof value==='object'&&typeof value.arrayBuffer==='function'){rememberFile(path,value)}else if(value&&typeof value==='object'){flattenArchive(value,path)}}}
 function findAsset(path){const target=cleanPath(path);if(assetFiles.has(target))return assetFiles.get(target);const base=target.split('/').pop().toLowerCase();for(const [p,f] of assetFiles)if(p.toLowerCase()===target.toLowerCase()||p.split('/').pop().toLowerCase()===base)return f;return null}
-function managerForAssets(){const manager=new THREE.LoadingManager();manager.setURLModifier(url=>{let key;try{key=decodeURIComponent(new URL(url,location.href).pathname.split('/').pop())}catch{key=decodeURIComponent(url.split('/').pop().split('?')[0])}const file=findAsset(url)||findAsset(key);if(!file)return url;const blob=URL.createObjectURL(file);assetUrls.push(blob);return blob});return manager}
+function managerForAssets(){const manager=new THREE.LoadingManager();manager.onError=url=>{missingAssets.push(url);};manager.setURLModifier(url=>{let key;try{key=decodeURIComponent(new URL(url,location.href).pathname.split('/').pop())}catch{key=decodeURIComponent(url.split('/').pop().split('?')[0])}const file=findAsset(url)||findAsset(key);if(!file)return url;const blob=URL.createObjectURL(file);assetUrls.push(blob);return blob});return manager}
 function clearAssetUrls(){for(const u of assetUrls)URL.revokeObjectURL(u);assetUrls=[]}
 const required=['hips','spine','head','leftUpperArm','rightUpperArm','leftUpperLeg','rightUpperLeg'];
 const clothing=/cloth|outfit|dress|shirt|top|pants|trouser|skirt|shoe|boot|sock|glove|hat|coat|jacket|armor|uniform|bra|underwear|swim|accessor|hairpin|bag/i;
 const categories=[['Tops',/shirt|top|coat|jacket|sweater|hoodie|blouse|armor|uniform|bra/i],['Bottoms',/pants|trouser|skirt|shorts|legging/i],['Footwear',/shoe|boot|sandal/i],['Accessories',/accessor|hat|cap|glove|sock|bag|belt|hairpin|jewel|glass/i],['Other clothing',/.*/]];
 function line(label,status,detail=''){return '<div class="row"><span>'+label+'</span><span class="'+(status==='PASS'?'ok':status==='WARN'?'warn':'bad')+'">'+status+(detail?' · '+detail:'')+'</span></div>'}
+function say(message,type='info',detail=''){
+ const log=$('assistantlog');if(!log)return;
+ const item=document.createElement('div');item.className='assistantmsg '+type;item.textContent=message;
+ if(detail){const small=document.createElement('small');small.textContent=detail;item.appendChild(small);}
+ log.appendChild(item);log.scrollTop=log.scrollHeight;
+}
+function beginConversation(){
+ $('assistant').classList.remove('hidden');$('assistantlog').innerHTML='';
+ $('assistantstate').textContent='WORKING';say('I’ve got your files. I’ll unpack them, find the main model, load its assets, then check its rig, geometry, materials, animation and wardrobe.');
+}
 function setLoading(step,hint='This may take a little while…',percent=null){
  $('loadprogress').classList.remove('hidden');$('loadstep').textContent=step;$('loadhint').textContent=hint;
  const bar=$('loadbar');if(percent===null){bar.classList.add('indeterminate');$('loadpercent').textContent='Working…';}
  else{bar.classList.remove('indeterminate');bar.style.transform='none';bar.style.width=Math.max(0,Math.min(100,percent))+'%';$('loadpercent').textContent=Math.round(percent)+'%';}
 }
-function finishLoading(message){$('loadprogress').classList.add('hidden');$('uploadstatus').textContent=message;}
+function finishLoading(message){$('loadprogress').classList.add('hidden');$('uploadstatus').textContent=message;$('assistantstate').textContent='REVIEW';}
 function readFileWithProgress(file,label){
  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onprogress=e=>{if(e.lengthComputable){const pct=e.total?e.loaded/e.total*100:0;setLoading(label,'Reading '+(e.loaded/1048576).toFixed(1)+' / '+(e.total/1048576).toFixed(1)+' MB',pct);}};reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error||new Error('Could not read '+file.name));reader.onabort=()=>reject(new Error('Reading '+file.name+' was cancelled'));reader.readAsArrayBuffer(file);});
 }
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
 function classify(n){for(const [g,re] of categories)if(re.test(n))return g;return 'Other clothing'}
 function inspect(){
- const meshes=[],boneNames=new Set(),skinned=[];let verts=0,triangles=0,materials=0;
- root.traverse(o=>{if(o.isBone)boneNames.add(o.name.toLowerCase().replace(/[^a-z]/g,''));if(o.isMesh){meshes.push(o);verts+=o.geometry?.attributes?.position?.count||0;triangles+=o.geometry?.index?(o.geometry.index.count/3):(o.geometry?.attributes?.position?.count||0)/3;materials+=Array.isArray(o.material)?o.material.length:1;if(o.isSkinnedMesh&&o.skeleton)skinned.push(o)}});
+ const meshes=[],boneNames=new Set(),skinned=[];let verts=0,triangles=0,materials=0,texturedMaterials=0,morphMeshes=0;
+ root.traverse(o=>{if(o.isBone)boneNames.add(o.name.toLowerCase().replace(/[^a-z]/g,''));if(o.isMesh){meshes.push(o);verts+=o.geometry?.attributes?.position?.count||0;triangles+=o.geometry?.index?(o.geometry.index.count/3):(o.geometry?.attributes?.position?.count||0)/3;const mats=Array.isArray(o.material)?o.material:[o.material];materials+=mats.length;if(mats.some(m=>m&&(m.map||m.normalMap||m.roughnessMap||m.metalnessMap||m.emissiveMap)))texturedMaterials++;if(o.geometry?.morphAttributes&&Object.keys(o.geometry.morphAttributes).length)morphMeshes++;if(o.isSkinnedMesh&&o.skeleton)skinned.push(o)}});
  const normalized=vrm?.humanoid?required.filter(k=>{try{return !!vrm.humanoid.getNormalizedBoneNode(k)}catch{return false}}):[];
  const aliases={hips:['hips','pelvis','root'],spine:['spine','spine1','spine2'],head:['head'],leftUpperArm:['leftupperarm','upperarml','arm_l','lupperarm'],rightUpperArm:['rightupperarm','upperarmr','arm_r','rupperarm'],leftUpperLeg:['leftupperleg','thigh_l','upleg_l','leftthigh'],rightUpperLeg:['rightupperleg','thigh_r','upleg_r','rightthigh']};
  const mapped=vrm?normalized:required.filter(k=>(aliases[k]||[k]).some(a=>[...boneNames].some(b=>b.includes(a))));
  const rigPass=mapped.length===required.length;
- checks=[{name:'Skinned mesh',status:skinned.length?'PASS':'FAIL',detail:skinned.length+' found'},{name:'Humanoid core bones',status:rigPass?'PASS':'WARN',detail:mapped.length+'/'+required.length+' mapped'},{name:'Mesh count',status:meshes.length?'PASS':'FAIL',detail:meshes.length+' found'},{name:'Physics chains',status:vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size?'PASS':'WARN',detail:(vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size||0)+' SpringBone joints'}];
+ const missingBones=required.filter(k=>!mapped.includes(k));
+ const joints=vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size||0;
+ checks=[{name:'Skinned mesh',status:skinned.length?'PASS':'FAIL',detail:skinned.length+' found'},{name:'Humanoid core bones',status:rigPass?'PASS':'WARN',detail:mapped.length+'/'+required.length+' mapped'},{name:'Mesh count',status:meshes.length?'PASS':'FAIL',detail:meshes.length+' found'},{name:'Physics chains',status:vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size?'PASS':'WARN',detail:joints+' SpringBone joints'},{name:'Material textures',status:texturedMaterials?'PASS':'WARN',detail:texturedMaterials+' mesh(es) use detected texture maps'},{name:'Morph targets',status:morphMeshes?'PASS':'INFO',detail:morphMeshes+' mesh(es) have morph targets'},{name:'Animations',status:activeAnimations?'PASS':'WARN',detail:activeAnimations+' animation clip(s)'}];
  groups=[];const grouped=new Map();
  for(const m of meshes){if(clothing.test(m.name||'')){const g=classify(m.name);if(!grouped.has(g))grouped.set(g,[]);grouped.get(g).push(m)}}
  groups=[...grouped].map(([name,items],i)=>({id:'group-'+i,name,items,enabled:true}));
  $('meshes').textContent=meshes.length;$('vertices').textContent=verts.toLocaleString();$('bones').textContent=boneNames.size;$('format').textContent=sourceFormat.toUpperCase();$('modelname').textContent=sourceName+' · '+Math.round(triangles).toLocaleString()+' triangles · '+materials+' material slots';
  $('rig').innerHTML=line('Skinned meshes',skinned.length?'PASS':'FAIL',skinned.length+' found')+line('Humanoid core',rigPass?'PASS':'WARN',mapped.length+'/'+required.length+' recognized')+line('Skeleton nodes',boneNames.size?'PASS':'FAIL',boneNames.size+' found');
- const joints=vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size||0;
  $('physics').innerHTML=line('VRM SpringBone',joints?'PASS':'WARN',joints?joints+' joints':'No spring chains detected')+line('Automatic jiggle setup','WARN','Requires authored bone chains / review');
  $('outfitcount').textContent=groups.length+' groups';
  $('wardrobe').innerHTML=groups.length?groups.map(g=>'<div class="mesh"><input type="checkbox" checked data-group="'+g.id+'"><label>'+g.name+' <span class="small">('+g.items.length+' meshes)</span></label><span class="pill">ON</span></div>').join(''):'<div class="empty">No obvious clothing meshes detected. Names may need manual cleanup, or clothing may be fused into the body.</div>';
  $('wardrobe').querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>{const g=groups.find(x=>x.id===el.dataset.group);g.enabled=el.checked;g.items.forEach(m=>m.visible=el.checked);el.nextElementSibling.nextElementSibling.textContent=el.checked?'ON':'OFF'}));
  const lines=checks.map(c=>c.status+'  '+c.name+' — '+c.detail);lines.push('INFO  Clothing groups — '+groups.length);lines.push('INFO  Geometry — '+Math.round(triangles).toLocaleString()+' triangles');lines.push('NOTE  Clothing detection is heuristic; verify all groups in your target app.');lines.push('NOTE  Physics is inspected, not auto-generated.');$('report').textContent=lines.join('\n');
- $('export').disabled=!meshes.length;$('manifest').disabled=!meshes.length;sceneData={meshCount:meshes.length,vertices:verts,triangles:Math.round(triangles),bones:[...boneNames],checks};
+ $('export').disabled=!meshes.length;$('manifest').disabled=!meshes.length;sceneData={meshCount:meshes.length,vertices:verts,triangles:Math.round(triangles),bones:[...boneNames],checks,missingBones,skinnedMeshes:skinned.length,texturedMeshes:texturedMaterials,morphMeshes,animations:activeAnimations,missingAssets};
 }
 async function loadSelection(selected){
- $('workspace').classList.add('hidden');$('drop').style.opacity='.6';$('uploadstatus').textContent='';$('loadsize').textContent='';setLoading('Starting…','Preparing your selected files');clearAssetUrls();assetFiles=new Map();vrm=null;root=null;
+ $('workspace').classList.add('hidden');beginConversation();$('drop').style.opacity='.6';$('uploadstatus').textContent='';$('loadsize').textContent='';setLoading('Starting…','Preparing your selected files');clearAssetUrls();assetFiles=new Map();vrm=null;root=null;
  try{
   const files=[...selected];if(!files.length){$('drop').style.opacity='1';$('loadprogress').classList.add('hidden');return;}
   const totalBytes=files.reduce((n,f)=>n+f.size,0);$('loadsize').textContent=(totalBytes/1048576).toFixed(1)+' MB selected';
+  say('I received '+files.length+' file(s), about '+(totalBytes/1048576).toFixed(1)+' MB in total.','good');
   for(let i=0;i<files.length;i++){const file=files[i],ext=file.name.split('.').pop().toLowerCase();if(['zip','rar','7z','tar','gz','tgz'].includes(ext)){setLoading('Opening archive '+(i+1)+'/'+files.length,'Reading '+file.name+' · '+(file.size/1048576).toFixed(1)+' MB');const archive=await Archive.open(file);setLoading('Extracting archive','Unpacking files and folders from '+file.name);const extracted=await archive.extractFiles();flattenArchive(extracted,file.name.replace(/\.[^.]+$/,''));}else rememberFile(file.webkitRelativePath||file.name,file);}
   const all=[...assetFiles.entries()];const models=all.filter(([p])=>/\.(vrm|glb|gltf|fbx|obj|blend)$/i.test(p));const priorities={vrm:0,glb:1,gltf:2,fbx:3,obj:4,blend:5};models.sort((a,b)=>(priorities[a[0].split('.').pop().toLowerCase()]??9)-(priorities[b[0].split('.').pop().toLowerCase()]??9));
+  say('I found '+all.length+' file(s) after unpacking and '+models.length+' possible model file(s).');
   if(!models.length)throw new Error('No supported 3D model found. Choose an archive or include a .vrm, .glb, .gltf, .fbx or .obj file.');
   const [modelPath,file]=models[0];sourceName=modelPath.split('/').pop();sourceFormat=sourceName.split('.').pop().toLowerCase();
   setLoading('Matching model assets','Found '+models.length+' model file(s); matching textures and materials');
   if(sourceFormat==='blend')throw new Error('This download contains a Blender .blend file. This browser tool cannot open Blender project files directly yet. In Blender, choose File → Export → glTF 2.0 (.glb), then upload the .glb. Include textures if prompted.');
-  const manager=managerForAssets();let gltf;
-  if(['glb','gltf','vrm'].includes(sourceFormat)){const loader=new GLTFLoader(manager);loader.register(p=>new VRMLoaderPlugin(p));const buffer=await readFileWithProgress(file,'Reading '+sourceFormat.toUpperCase()+' model');setLoading('Building 3D scene','Parsing geometry, materials, skeleton and textures');gltf=await loader.parseAsync(buffer,'');vrm=gltf.userData.vrm||null;root=vrm?.scene||gltf.scene;}
-  else if(sourceFormat==='fbx'){const buffer=await readFileWithProgress(file,'Reading FBX model');setLoading('Building 3D scene','Parsing geometry, materials and skeleton');root=new FBXLoader(manager).parse(buffer,'');}
-  else if(sourceFormat==='obj'){setLoading('Reading OBJ model','Loading model geometry and matching its material files');const text=await file.text();const folder=modelPath.includes('/')?modelPath.slice(0,modelPath.lastIndexOf('/')+1):'';const mtlEntry=all.find(([p])=>p.toLowerCase().endsWith('.mtl')&&(p.startsWith(folder)||p.split('/').pop().toLowerCase()===sourceName.replace(/\.obj$/i,'.mtl').toLowerCase()));const loader=new OBJLoader(manager);if(mtlEntry){const materials=new MTLLoader(manager).parse(await mtlEntry[1].text(),folder);materials.preload();loader.setMaterials(materials);}root=loader.parse(text);}
+  say('I selected '+sourceName+' as the main model. I’ll now resolve linked materials and textures and build the 3D scene.','info');
+  missingAssets=[];const manager=managerForAssets();let gltf;
+  if(['glb','gltf','vrm'].includes(sourceFormat)){const loader=new GLTFLoader(manager);loader.register(p=>new VRMLoaderPlugin(p));const buffer=await readFileWithProgress(file,'Reading '+sourceFormat.toUpperCase()+' model');setLoading('Building 3D scene','Parsing geometry, materials, skeleton and textures');gltf=await loader.parseAsync(buffer,'');vrm=gltf.userData.vrm||null;activeAnimations=gltf.animations?.length||0;root=vrm?.scene||gltf.scene;}
+  else if(sourceFormat==='fbx'){const buffer=await readFileWithProgress(file,'Reading FBX model');setLoading('Building 3D scene','Parsing geometry, materials and skeleton');root=new FBXLoader(manager).parse(buffer,'');activeAnimations=root.animations?.length||0;}
+  else if(sourceFormat==='obj'){setLoading('Reading OBJ model','Loading model geometry and matching its material files');const text=await file.text();const folder=modelPath.includes('/')?modelPath.slice(0,modelPath.lastIndexOf('/')+1):'';const mtlEntry=all.find(([p])=>p.toLowerCase().endsWith('.mtl')&&(p.startsWith(folder)||p.split('/').pop().toLowerCase()===sourceName.replace(/\.obj$/i,'.mtl').toLowerCase()));const loader=new OBJLoader(manager);if(mtlEntry){const materials=new MTLLoader(manager).parse(await mtlEntry[1].text(),folder);materials.preload();loader.setMaterials(materials);}root=loader.parse(text);activeAnimations=root.animations?.length||0;}
   else throw new Error('Unsupported model format: '+sourceFormat);
   if(!root)throw new Error('The model file did not contain a readable scene.');
   setLoading('Inspecting character','Counting meshes, vertices, bones and wardrobe groups');
   root.updateMatrixWorld(true);$('workspace').classList.remove('hidden');inspect();finishLoading('✓ Loaded '+sourceName+' · '+assetFiles.size+' file(s) processed.');$('drop').style.opacity='1';
- }catch(e){$('drop').style.opacity='1';$('loadprogress').classList.add('hidden');$('uploadstatus').textContent='';alert('Could not load this download: '+e.message)}
+ }catch(e){$('drop').style.opacity='1';$('loadprogress').classList.add('hidden');$('uploadstatus').textContent='';$('assistantstate').textContent='NEEDS ATTENTION';say('I hit a problem and could not finish loading the model: '+e.message,'error','Try the suggested file format or check that the archive is not damaged.');alert('Could not load this download: '+e.message)}
 }
 $('file').onchange=e=>e.target.files.length&&loadSelection(e.target.files);
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};$('drop').ondragleave=()=>$('drop').classList.remove('over');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');if(e.dataTransfer.files.length)loadSelection(e.dataTransfer.files)};
-$('export').onclick=async()=>{if(!root)return;const btn=$('export');btn.disabled=true;btn.textContent='Exporting…';try{const exporter=new GLTFExporter();exporter.parse(root,result=>{download(new Blob([result],{type:'model/gltf-binary'}),sourceName.replace(/\.[^.]+$/,'')+'-forma.glb');btn.disabled=false;btn.textContent='Export optimized GLB'},err=>{alert('Export failed: '+err.message);btn.disabled=false;btn.textContent='Export optimized GLB'},{binary:true,onlyVisible:true,trs:false});}catch(e){alert(e.message);btn.disabled=false;btn.textContent='Export optimized GLB'}};
+$('export').onclick=async()=>{if(!root)return;const btn=$('export');btn.disabled=true;btn.textContent='Exporting…';$('assistantstate').textContent='EXPORTING';say('Starting GLB export. I’m packaging the visible scene and its supported materials now.','info');setLoading('Exporting GLB','Writing geometry, materials and scene data');try{const exporter=new GLTFExporter();exporter.parse(root,result=>{download(new Blob([result],{type:'model/gltf-binary'}),sourceName.replace(/\.[^.]+$/,'')+'-forma.glb');btn.disabled=false;btn.textContent='Export optimized GLB'},err=>{alert('Export failed: '+err.message);$('loadprogress').classList.add('hidden');$('assistantstate').textContent='ERROR';say('The export failed: '+err.message,'error');btn.disabled=false;btn.textContent='Export optimized GLB'},{binary:true,onlyVisible:true,trs:false});}catch(e){$('loadprogress').classList.add('hidden');alert(e.message);say('The export failed: '+e.message,'error');btn.disabled=false;btn.textContent='Export optimized GLB'}};
 function manifest(){return {schema:'forma-wardrobe-v1',source:{filename:sourceName,format:sourceFormat},defaultOutfit:groups[0]?.id||null,groups:groups.map(g=>({id:g.id,name:g.name,enabledByDefault:g.enabled,meshNames:g.items.map(m=>m.name)})),physics:{springBoneDetected:!!(vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size),springBoneJoints:vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size||0,requiresManualReview:true},validation:checks,geometry:sceneData}}
 $('manifest').onclick=()=>download(new Blob([JSON.stringify(manifest(),null,2)],{type:'application/json'}),sourceName.replace(/\.[^.]+$/,'')+'-wardrobe.json');
-$('reset').onclick=()=>{root=null;vrm=null;groups=[];assetFiles.clear();clearAssetUrls();$('file').value='';$('uploadstatus').textContent='';$('workspace').classList.add('hidden')};
+$('reset').onclick=()=>{root=null;vrm=null;groups=[];$('assistant').classList.add('hidden');assetFiles.clear();clearAssetUrls();$('file').value='';$('uploadstatus').textContent='';$('workspace').classList.add('hidden')};
 </script></body></html>
