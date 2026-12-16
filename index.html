@@ -68,6 +68,16 @@
   if(percent)percent.textContent='Starting…';
   const log=$('assistantlog');if(log){log.innerHTML='';const row=document.createElement('div');row.className='assistantmsg';row.textContent='Upload detected. Forma is starting the model-loading pipeline.';log.appendChild(row);}
   const state=$('assistantstate');if(state)state.textContent='STARTING';
+  window.__formaQueuedFiles=files;
+  window.setTimeout(()=>{
+   if(!window.__formaModuleReady && window.__formaQueuedFiles){
+    if(progress)progress.classList.add('hidden');
+    if(status)status.textContent='FORMA COULD NOT START — the 3D engine did not load. Check your connection or reload; choose the files again after the page is ready.';
+    if(state)state.textContent='ENGINE NOT READY';
+    if(panel)panel.classList.remove('hidden');
+    if(log){const row=document.createElement('div');row.className='assistantmsg error';row.textContent='The 3D engine failed to initialize, so the file could not be processed. This is an app startup problem, not a problem with your model.';log.appendChild(row);}
+   }
+  },20000);
  },true);
 })();
 </script>
@@ -200,8 +210,10 @@ async function loadSelection(selected){
   root.updateMatrixWorld(true);$('workspace').classList.remove('hidden');showPreview(root);inspect();finishLoading('✓ Loaded '+sourceName+' · '+assetFiles.size+' file(s) processed.');$('drop').style.opacity='1';
  }catch(e){$('drop').style.opacity='1';$('loadprogress').classList.add('hidden');$('uploadstatus').textContent='LOAD FAILED — '+(e?.message||String(e));$('assistantstate').textContent='NEEDS ATTENTION';say('I could not load the selected files: '+(e?.message||String(e)),'error','The error is shown here; no silent failure. Try another supported file only after checking this message.');}
 }
-$('file').onchange=e=>e.target.files.length&&loadSelection(e.target.files);
+window.__formaModuleReady=true;
+$('file').onchange=e=>{if(e.target.files.length){window.__formaQueuedFiles=null;loadSelection(e.target.files);}};
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};$('drop').ondragleave=()=>$('drop').classList.remove('over');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');if(e.dataTransfer.files.length)loadSelection(e.dataTransfer.files)};
+if(window.__formaQueuedFiles?.length){const queued=window.__formaQueuedFiles;window.__formaQueuedFiles=null;loadSelection(queued);}
 $('export').onclick=async()=>{if(!root)return;const btn=$('export');btn.disabled=true;btn.textContent='Exporting…';$('assistantstate').textContent='EXPORTING';say('Starting GLB export. I’m packaging the visible scene and its supported materials now.','info');setLoading('Exporting GLB','Writing geometry, materials and scene data');try{const exporter=new GLTFExporter();exporter.parse(root,result=>{download(new Blob([result],{type:'model/gltf-binary'}),sourceName.replace(/\.[^.]+$/,'')+'-forma.glb');btn.disabled=false;btn.textContent='Export optimized GLB';$('loadprogress').classList.add('hidden');$('assistantstate').textContent='READY';say('Export complete. Your GLB file has been prepared for download.','good')},err=>{alert('Export failed: '+err.message);$('loadprogress').classList.add('hidden');$('assistantstate').textContent='ERROR';say('The export failed: '+err.message,'error');btn.disabled=false;btn.textContent='Export optimized GLB'},{binary:true,onlyVisible:true,trs:false,animations:sourceAnimations});}catch(e){$('loadprogress').classList.add('hidden');alert(e.message);say('The export failed: '+e.message,'error');btn.disabled=false;btn.textContent='Export optimized GLB'}};
 function manifest(){return {schema:'forma-wardrobe-v1',source:{filename:sourceName,format:sourceFormat},defaultOutfit:groups[0]?.id||null,groups:groups.map(g=>({id:g.id,name:g.name,enabledByDefault:g.enabled,meshNames:g.items.map(m=>m.name)})),physics:{springBoneDetected:!!(vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size),springBoneJoints:vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size||0,requiresManualReview:true},validation:checks,geometry:sceneData}}
 $('manifest').onclick=()=>download(new Blob([JSON.stringify(manifest(),null,2)],{type:'application/json'}),sourceName.replace(/\.[^.]+$/,'')+'-wardrobe.json');
