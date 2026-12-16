@@ -177,7 +177,7 @@ function inspect(){
  $('export').disabled=!meshes.length;$('manifest').disabled=!meshes.length;sceneData={meshCount:meshes.length,vertices:verts,triangles:Math.round(triangles),bones:[...boneNames],checks,missingBones,skinnedMeshes:skinned.length,texturedMeshes:texturedMaterials,morphMeshes,animations:activeAnimations,missingAssets};
 }
 async function loadSelection(selected){
- $('workspace').classList.add('hidden');beginConversation();$('drop').style.opacity='.6';$('uploadstatus').textContent='';$('loadsize').textContent='';setLoading('Starting…','Preparing your selected files');clearAssetUrls();assetFiles=new Map();vrm=null;root=null;
+ $('workspace').classList.add('hidden');beginConversation();$('drop').style.opacity='.6';$('uploadstatus').textContent='';$('loadsize').textContent='';setLoading('Starting…','Preparing your selected files');clearAssetUrls();assetFiles=new Map();vrm=null;root=null;sourceAnimations=[];activeAnimations=0;
  try{
   const files=[...selected];if(!files.length){$('drop').style.opacity='1';$('loadprogress').classList.add('hidden');return;}
   const totalBytes=files.reduce((n,f)=>n+f.size,0);$('loadsize').textContent=(totalBytes/1048576).toFixed(1)+' MB selected';
