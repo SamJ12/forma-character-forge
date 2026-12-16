@@ -39,6 +39,10 @@
 </div>
 <div class="footer">FORMA Character Forge · Runs locally in your browser · No model uploads to a server</div>
 </main>
+<script>
+window.addEventListener('error',e=>{const el=document.getElementById('uploadstatus');if(el)el.textContent='Forma could not start: '+(e.message||'A required script failed to load. Check your connection and reload.');});
+window.addEventListener('unhandledrejection',e=>{const el=document.getElementById('uploadstatus');if(el)el.textContent='Forma startup error: '+(e.reason?.message||String(e.reason||'Unknown error'));});
+</script>
 <script type="module">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -46,9 +50,6 @@ import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import {MTLLoader} from 'three/addons/loaders/MTLLoader.js';
-import {Archive} from 'https://cdn.jsdelivr.net/npm/libarchive.js@2.0.2/+esm';
-import {VRMLoaderPlugin} from '@pixiv/three-vrm';
-Archive.init({workerUrl:'https://cdn.jsdelivr.net/npm/libarchive.js@2.0.2/dist/worker-bundle.js'});
 const $=id=>document.getElementById(id);let root=null,vrm=null,sourceName='',sourceFormat='',groups=[],checks=[],sceneData=null;let assetFiles=new Map(),assetUrls=[],missingAssets=[],activeAnimations=0,diagnostics=[];
 const cleanPath=p=>decodeURIComponent(String(p||'').replace(/\\/g,'/').replace(/^\\.\\//,'')).split('/').filter(x=>x&&x!=='.'&&x!=='..').join('/');
 function rememberFile(path,file){assetFiles.set(cleanPath(path),file)}
@@ -120,7 +121,7 @@ async function loadSelection(selected){
   const files=[...selected];if(!files.length){$('drop').style.opacity='1';$('loadprogress').classList.add('hidden');return;}
   const totalBytes=files.reduce((n,f)=>n+f.size,0);$('loadsize').textContent=(totalBytes/1048576).toFixed(1)+' MB selected';
   say('I received '+files.length+' file(s), about '+(totalBytes/1048576).toFixed(1)+' MB in total.','good');
-  for(let i=0;i<files.length;i++){const file=files[i],ext=file.name.split('.').pop().toLowerCase();if(['zip','rar','7z','tar','gz','tgz'].includes(ext)){setLoading('Opening archive '+(i+1)+'/'+files.length,'Reading '+file.name+' · '+(file.size/1048576).toFixed(1)+' MB');const archive=await Archive.open(file);setLoading('Extracting archive','Unpacking files and folders from '+file.name);const extracted=await archive.extractFiles();flattenArchive(extracted,file.name.replace(/\.[^.]+$/,''));}else rememberFile(file.webkitRelativePath||file.name,file);}
+  for(let i=0;i<files.length;i++){const file=files[i],ext=file.name.split('.').pop().toLowerCase();if(['zip','rar','7z','tar','gz','tgz'].includes(ext)){setLoading('Loading archive support','Preparing the archive reader');const {Archive}=await import('https://cdn.jsdelivr.net/npm/libarchive.js@2.0.2/+esm');Archive.init({workerUrl:'https://cdn.jsdelivr.net/npm/libarchive.js@2.0.2/dist/worker-bundle.js'});setLoading('Opening archive '+(i+1)+'/'+files.length,'Reading '+file.name+' · '+(file.size/1048576).toFixed(1)+' MB');const archive=await Archive.open(file);setLoading('Extracting archive','Unpacking files and folders from '+file.name);const extracted=await archive.extractFiles();flattenArchive(extracted,file.name.replace(/\.[^.]+$/,''));}else rememberFile(file.webkitRelativePath||file.name,file);}
   const all=[...assetFiles.entries()];const models=all.filter(([p])=>/\.(vrm|glb|gltf|fbx|obj|blend)$/i.test(p));const priorities={vrm:0,glb:1,gltf:2,fbx:3,obj:4,blend:5};models.sort((a,b)=>(priorities[a[0].split('.').pop().toLowerCase()]??9)-(priorities[b[0].split('.').pop().toLowerCase()]??9));
   say('I found '+all.length+' file(s) after unpacking and '+models.length+' possible model file(s).');
   if(!models.length)throw new Error('No supported 3D model found. Choose an archive or include a .vrm, .glb, .gltf, .fbx or .obj file.');
@@ -129,7 +130,7 @@ async function loadSelection(selected){
   if(sourceFormat==='blend')throw new Error('This download contains a Blender .blend file. This browser tool cannot open Blender project files directly yet. In Blender, choose File → Export → glTF 2.0 (.glb), then upload the .glb. Include textures if prompted.');
   say('I selected '+sourceName+' as the main model. I’ll now resolve linked materials and textures and build the 3D scene.','info');
   missingAssets=[];const manager=managerForAssets();let gltf;
-  if(['glb','gltf','vrm'].includes(sourceFormat)){const loader=new GLTFLoader(manager);loader.register(p=>new VRMLoaderPlugin(p));const buffer=await readFileWithProgress(file,'Reading '+sourceFormat.toUpperCase()+' model');setLoading('Building 3D scene','Parsing geometry, materials, skeleton and textures');gltf=await loader.parseAsync(buffer,'');vrm=gltf.userData.vrm||null;activeAnimations=gltf.animations?.length||0;root=vrm?.scene||gltf.scene;}
+  if(['glb','gltf','vrm'].includes(sourceFormat)){const loader=new GLTFLoader(manager);if(sourceFormat==='vrm'){setLoading('Loading VRM support','Preparing the VRM humanoid and physics reader');const {VRMLoaderPlugin}=await import('https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.4.2/+esm');loader.register(p=>new VRMLoaderPlugin(p));}const buffer=await readFileWithProgress(file,'Reading '+sourceFormat.toUpperCase()+' model');setLoading('Building 3D scene','Parsing geometry, materials, skeleton and textures');gltf=await loader.parseAsync(buffer,'');vrm=gltf.userData.vrm||null;activeAnimations=gltf.animations?.length||0;root=vrm?.scene||gltf.scene;}
   else if(sourceFormat==='fbx'){const buffer=await readFileWithProgress(file,'Reading FBX model');setLoading('Building 3D scene','Parsing geometry, materials and skeleton');root=new FBXLoader(manager).parse(buffer,'');activeAnimations=root.animations?.length||0;}
   else if(sourceFormat==='obj'){setLoading('Reading OBJ model','Loading model geometry and matching its material files');const text=await file.text();const folder=modelPath.includes('/')?modelPath.slice(0,modelPath.lastIndexOf('/')+1):'';const mtlEntry=all.find(([p])=>p.toLowerCase().endsWith('.mtl')&&(p.startsWith(folder)||p.split('/').pop().toLowerCase()===sourceName.replace(/\.obj$/i,'.mtl').toLowerCase()));const loader=new OBJLoader(manager);if(mtlEntry){const materials=new MTLLoader(manager).parse(await mtlEntry[1].text(),folder);materials.preload();loader.setMaterials(materials);}root=loader.parse(text);activeAnimations=root.animations?.length||0;}
   else throw new Error('Unsupported model format: '+sourceFormat);
