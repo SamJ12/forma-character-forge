@@ -22,7 +22,7 @@
 .assistantmsg small{display:block;color:var(--muted);font-size:10px;margin-top:2px}
 .loadmeta{display:flex;justify-content:space-between;gap:10px;margin-top:8px;color:var(--muted);font-size:11px}
 @keyframes loadmove{0%{transform:translateX(-110%)}100%{transform:translateX(340%)}}
-@media(prefers-reduced-motion:reduce){.loadbar.indeterminate{animation:none;width:100%}}.hidden{display:none!important}.file-picker{position:relative;display:inline-flex;align-items:center;justify-content:center;overflow:hidden}.file-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:100px}.report{white-space:pre-wrap;background:#111319;border-radius:10px;padding:12px;font:11px/1.6 ui-monospace,monospace;color:#c7cbd4;max-height:200px;overflow:auto}.footer{margin-top:24px;color:var(--muted);font-size:11px;text-align:center}@media(max-width:760px){.wrap{padding:20px 14px 50px}.layout{grid-template-columns:1fr}.top{margin-bottom:26px}.drop{padding:25px 14px}}
+@media(prefers-reduced-motion:reduce){.loadbar.indeterminate{animation:none;width:100%}}.hidden{display:none!important}.file-picker{position:relative;display:inline-flex;align-items:center;justify-content:center;overflow:hidden}.file-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:100px}.previewbox{height:420px;min-height:260px;background:#0d1015;border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative}.previewbox canvas{display:block;width:100%;height:100%}.previewhint{position:absolute;left:12px;bottom:10px;padding:5px 8px;border-radius:7px;background:#111923cc;color:var(--muted);font-size:11px;pointer-events:none}.report{white-space:pre-wrap;background:#111319;border-radius:10px;padding:12px;font:11px/1.6 ui-monospace,monospace;color:#c7cbd4;max-height:200px;overflow:auto}.footer{margin-top:24px;color:var(--muted);font-size:11px;text-align:center}@media(max-width:760px){.wrap{padding:20px 14px 50px}.layout{grid-template-columns:1fr}.top{margin-bottom:26px}.drop{padding:25px 14px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.4.2/lib/three-vrm.module.js"}}</script>
 </head><body><main class="wrap">
@@ -31,13 +31,14 @@
 <section class="drop" id="drop"><div class="upload-icon">↑</div><h2>Drop your model or its entire download folder here</h2><p>Choose a ZIP/RAR archive, a model, or select all the files that came with it. Textures and materials are matched automatically.</p><label class="primary file-picker" id="choose">Choose model / files / archive<input id="file" type="file" multiple></label><div class="small" style="margin-top:13px">Archives: ZIP · RAR · 7Z · TAR · GZ · FBX · OBJ + MTL + textures · GLB · GLTF · VRM</div><div class="small" style="margin-top:5px">Blender .blend files must first be exported from Blender as GLB or FBX. Everything is processed locally in your browser.</div><div id="uploadstatus" class="note" aria-live="polite"></div><div id="loadprogress" class="hidden" role="status" aria-live="polite"><div class="loadtop"><strong id="loadstep">Preparing files…</strong><span id="loadpercent">Working</span></div><div class="loadtrack"><div id="loadbar" class="loadbar indeterminate"></div></div><div class="loadmeta"><span id="loadhint">Large files can take a little while.</span><span id="loadsize"></span></div></div></section>
 <section class="assistant hidden" id="assistant"><div class="assistanthead"><div class="assistantdot"></div><h3>Forma · your model assistant · V1.2</h3><span id="assistantversion">V1.2</span><span id="assistantstate">READY</span></div><div id="assistantlog" aria-live="polite"><div class="assistantmsg">I’ll explain what I’m checking, what I find, and what needs your attention.</div></div></section>
 <div id="workspace" class="hidden">
+<section class="panel" style="margin-top:16px"><div class="section-title"><h3>3D model preview</h3><span class="pill">Drag to orbit · scroll to zoom</span></div><div class="previewbox" id="previewbox"><canvas id="previewcanvas"></canvas><div class="previewhint" id="previewhint">Preparing 3D preview…</div></div></section>
 <div class="layout">
 <section class="panel"><div class="section-title"><h3>Character overview</h3><span class="pill" id="format">—</span></div><div id="modelname" class="small" style="margin-bottom:12px"></div><div class="statgrid"><div class="stat"><b id="meshes">0</b><span>Meshes</span></div><div class="stat"><b id="vertices">0</b><span>Vertices</span></div><div class="stat"><b id="bones">0</b><span>Bones</span></div></div><div style="margin-top:16px"><h3>Rig validation</h3><div id="rig"></div></div><div style="margin-top:16px"><h3>Physics inspection</h3><div id="physics"></div></div></section>
 <section class="panel"><div class="section-title"><h3>Wardrobe groups</h3><span class="pill" id="outfitcount">0 groups</span></div><div id="wardrobe" class="meshlist"><div class="empty">Upload a model to inspect its outfit meshes.</div></div><p class="note">Detected groups are suggestions based on mesh names. Review them before export. Meshes fused into the body cannot be separated automatically.</p></section>
 </div>
 <section class="panel" style="margin-top:16px"><div class="section-title"><h3>Preparation report</h3><span class="pill">Live checks</span></div><div id="report" class="report">Waiting for a model…</div><div class="actions"><button class="primary" id="export" disabled>Export optimized GLB</button><button id="manifest" disabled>Download wardrobe manifest</button><button id="reset">Start over</button></div><p class="note">GLB export preserves the scene and mesh names, removes hidden meshes from the exported scene only when you choose to hide them, and includes the initial wardrobe metadata as a separate JSON file. VRM SpringBone data is inspected but is not synthesized for models that lack it. VRM export/round-tripping is not yet enabled.</p></section>
 </div>
-<div class="footer">FORMA Character Forge · V1.2 — Upload Feedback & Error Fix · Runs locally in your browser · No model uploads to a server</div>
+<div class="footer">FORMA Character Forge · V1.2 — Upload Feedback & 3D Preview · Runs locally in your browser · No model uploads to a server</div>
 </main>
 <script>
 (function(){
@@ -77,13 +78,46 @@ import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import {MTLLoader} from 'three/addons/loaders/MTLLoader.js';
-const $=id=>document.getElementById(id);let root=null,vrm=null,sourceName='',sourceFormat='',groups=[],checks=[],sceneData=null;let assetFiles=new Map(),assetUrls=[],missingAssets=[],activeAnimations=0,diagnostics=[];
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const $=id=>document.getElementById(id);let root=null,vrm=null,sourceName='',sourceFormat='',groups=[],checks=[],sceneData=null;let assetFiles=new Map(),assetUrls=[],missingAssets=[],activeAnimations=0,diagnostics=[];let previewRenderer=null,previewScene=null,previewCamera=null,previewControls=null,previewFrame=0;
 const cleanPath=p=>decodeURIComponent(String(p||'').replace(/\\/g,'/').replace(/^\\.\\//,'')).split('/').filter(x=>x&&x!=='.'&&x!=='..').join('/');
 function rememberFile(path,file){assetFiles.set(cleanPath(path),file)}
 function flattenArchive(obj,prefix=''){for(const [name,value] of Object.entries(obj||{})){const path=prefix?prefix+'/'+name:name;if(value instanceof File){rememberFile(path,value)}else if(value&&typeof value==='object'&&typeof value.arrayBuffer==='function'){rememberFile(path,value)}else if(value&&typeof value==='object'){flattenArchive(value,path)}}}
 function findAsset(path){const target=cleanPath(path);if(assetFiles.has(target))return assetFiles.get(target);const base=target.split('/').pop().toLowerCase();for(const [p,f] of assetFiles)if(p.toLowerCase()===target.toLowerCase()||p.split('/').pop().toLowerCase()===base)return f;return null}
 function managerForAssets(){const manager=new THREE.LoadingManager();manager.onError=url=>{missingAssets.push(url);};manager.setURLModifier(url=>{let key;try{key=decodeURIComponent(new URL(url,location.href).pathname.split('/').pop())}catch{key=decodeURIComponent(url.split('/').pop().split('?')[0])}const file=findAsset(url)||findAsset(key);if(!file)return url;const blob=URL.createObjectURL(file);assetUrls.push(blob);return blob});return manager}
 function clearAssetUrls(){for(const u of assetUrls)URL.revokeObjectURL(u);assetUrls=[]}
+function disposePreview(){
+ if(previewFrame)cancelAnimationFrame(previewFrame);previewFrame=0;
+ if(previewControls){previewControls.dispose();previewControls=null;}
+ if(previewRenderer){previewRenderer.dispose();previewRenderer=null;}
+ previewScene=null;previewCamera=null;
+}
+function showPreview(object){
+ disposePreview();
+ const canvas=$('previewcanvas'),box=$('previewbox');if(!canvas||!box)return;
+ try{
+  previewScene=new THREE.Scene();previewScene.background=new THREE.Color(0x0d1015);
+  previewCamera=new THREE.PerspectiveCamera(35,1,.01,10000);
+  previewRenderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false});
+  previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  previewRenderer.outputColorSpace=THREE.SRGBColorSpace;
+  previewRenderer.toneMapping=THREE.ACESFilmicToneMapping;
+  previewRenderer.toneMappingExposure=1.15;
+  previewScene.add(new THREE.HemisphereLight(0xffffff,0x596070,2));
+  const key=new THREE.DirectionalLight(0xffffff,3);key.position.set(4,7,5);previewScene.add(key);
+  const fill=new THREE.DirectionalLight(0x9db7ff,1.3);fill.position.set(-5,2,-4);previewScene.add(fill);
+  previewScene.add(object);
+  const bounds=new THREE.Box3().setFromObject(object),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
+  const maxDim=Math.max(size.x,size.y,size.z,0.1),distance=maxDim/(2*Math.tan(THREE.MathUtils.degToRad(previewCamera.fov/2)))*1.65;
+  previewCamera.position.set(center.x+distance*.65,center.y+distance*.22,center.z+distance);
+  previewCamera.near=Math.max(.001,distance/1000);previewCamera.far=distance*100;previewCamera.updateProjectionMatrix();
+  previewControls=new OrbitControls(previewCamera,canvas);previewControls.target.copy(center);previewControls.enableDamping=true;previewControls.dampingFactor=.07;previewControls.update();
+  const resize=()=>{const w=Math.max(1,box.clientWidth),h=Math.max(1,box.clientHeight);previewRenderer.setSize(w,h,false);previewCamera.aspect=w/h;previewCamera.updateProjectionMatrix();};
+  if(window.ResizeObserver){const ro=new ResizeObserver(resize);ro.observe(box);box._formaResizeObserver=ro;}else window.addEventListener('resize',resize);
+  resize();$('previewhint').textContent='Model loaded · drag to orbit · scroll to zoom';
+  const draw=()=>{if(!previewRenderer)return;previewFrame=requestAnimationFrame(draw);previewControls?.update();previewRenderer.render(previewScene,previewCamera);};draw();
+ }catch(e){$('previewhint').textContent='Preview unavailable: '+e.message;throw e;}
+}
 const required=['hips','spine','head','leftUpperArm','rightUpperArm','leftUpperLeg','rightUpperLeg'];
 const clothing=/cloth|outfit|dress|shirt|top|pants|trouser|skirt|shoe|boot|sock|glove|hat|coat|jacket|armor|uniform|bra|underwear|swim|accessor|hairpin|bag/i;
 const categories=[['Tops',/shirt|top|coat|jacket|sweater|hoodie|blouse|armor|uniform|bra/i],['Bottoms',/pants|trouser|skirt|shorts|legging/i],['Footwear',/shoe|boot|sandal/i],['Accessories',/accessor|hat|cap|glove|sock|bag|belt|hairpin|jewel|glass/i],['Other clothing',/.*/]];
@@ -163,7 +197,7 @@ async function loadSelection(selected){
   else throw new Error('Unsupported model format: '+sourceFormat);
   if(!root)throw new Error('The model file did not contain a readable scene.');
   setLoading('Inspecting character','Counting meshes, vertices, bones and wardrobe groups');
-  root.updateMatrixWorld(true);$('workspace').classList.remove('hidden');inspect();finishLoading('✓ Loaded '+sourceName+' · '+assetFiles.size+' file(s) processed.');$('drop').style.opacity='1';
+  root.updateMatrixWorld(true);$('workspace').classList.remove('hidden');showPreview(root);inspect();finishLoading('✓ Loaded '+sourceName+' · '+assetFiles.size+' file(s) processed.');$('drop').style.opacity='1';
  }catch(e){$('drop').style.opacity='1';$('loadprogress').classList.add('hidden');$('uploadstatus').textContent='LOAD FAILED — '+(e?.message||String(e));$('assistantstate').textContent='NEEDS ATTENTION';say('I could not load the selected files: '+(e?.message||String(e)),'error','The error is shown here; no silent failure. Try another supported file only after checking this message.');}
 }
 $('file').onchange=e=>e.target.files.length&&loadSelection(e.target.files);
@@ -171,5 +205,5 @@ $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};$('
 $('export').onclick=async()=>{if(!root)return;const btn=$('export');btn.disabled=true;btn.textContent='Exporting…';$('assistantstate').textContent='EXPORTING';say('Starting GLB export. I’m packaging the visible scene and its supported materials now.','info');setLoading('Exporting GLB','Writing geometry, materials and scene data');try{const exporter=new GLTFExporter();exporter.parse(root,result=>{download(new Blob([result],{type:'model/gltf-binary'}),sourceName.replace(/\.[^.]+$/,'')+'-forma.glb');btn.disabled=false;btn.textContent='Export optimized GLB';$('loadprogress').classList.add('hidden');$('assistantstate').textContent='READY';say('Export complete. Your GLB file has been prepared for download.','good')},err=>{alert('Export failed: '+err.message);$('loadprogress').classList.add('hidden');$('assistantstate').textContent='ERROR';say('The export failed: '+err.message,'error');btn.disabled=false;btn.textContent='Export optimized GLB'},{binary:true,onlyVisible:true,trs:false});}catch(e){$('loadprogress').classList.add('hidden');alert(e.message);say('The export failed: '+e.message,'error');btn.disabled=false;btn.textContent='Export optimized GLB'}};
 function manifest(){return {schema:'forma-wardrobe-v1',source:{filename:sourceName,format:sourceFormat},defaultOutfit:groups[0]?.id||null,groups:groups.map(g=>({id:g.id,name:g.name,enabledByDefault:g.enabled,meshNames:g.items.map(m=>m.name)})),physics:{springBoneDetected:!!(vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size),springBoneJoints:vrm?.springBoneManager?.joints?.length||vrm?.springBoneManager?.joints?.size||0,requiresManualReview:true},validation:checks,geometry:sceneData}}
 $('manifest').onclick=()=>download(new Blob([JSON.stringify(manifest(),null,2)],{type:'application/json'}),sourceName.replace(/\.[^.]+$/,'')+'-wardrobe.json');
-$('reset').onclick=()=>{root=null;vrm=null;groups=[];$('assistant').classList.add('hidden');assetFiles.clear();clearAssetUrls();$('file').value='';$('uploadstatus').textContent='';$('workspace').classList.add('hidden')};
+$('reset').onclick=()=>{disposePreview();const box=$('previewbox');if(box?._formaResizeObserver)box._formaResizeObserver.disconnect();root=null;vrm=null;groups=[];$('assistant').classList.add('hidden');assetFiles.clear();clearAssetUrls();$('file').value='';$('uploadstatus').textContent='';$('workspace').classList.add('hidden')};
 </script></body></html>
